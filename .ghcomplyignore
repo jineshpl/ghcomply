@@ -1,0 +1,2 @@
+# Test fixtures and docs contain fake, credential-shaped strings on purpose.
+tests/*

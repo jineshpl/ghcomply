@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: pytest --cov --cov-report=term --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.13'
+        with:
+          name: coverage
+          path: coverage.xml
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ghcomply:ci .
+      - run: docker run --rm ghcomply:ci controls
+      - name: Scan a sample repo inside the container
+        run: |
+          python3 scripts/make_demo_repo.py /tmp/acme-api
+          mkdir -p /tmp/out
+          docker run --rm -v /tmp/acme-api:/work/acme-api:ro -v /tmp/out:/tmp/out \
+            -u "$(id -u)" ghcomply:ci scan-path acme-api --offline -o /tmp/out -f json
+          python3 -c "import json; d=json.load(open('/tmp/out/report.json')); assert d['counts']['critical'] >= 2, d['counts']"
+
+  self-scan:
+    # Dogfooding: this repository must pass its own checks.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install .
+      - run: ghcomply scan-path . --history --offline --fail-on low -f md,sarif
+      - run: cat ghcomply-report/report.md >> "$GITHUB_STEP_SUMMARY"

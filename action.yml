@@ -1,0 +1,48 @@
+name: ghcomply
+description: SOC 2-style compliance checks (secrets, branch protection, stale dependencies) for a repo or org.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  target:
+    description: "owner/repo, a user, or an org. Defaults to the current repository."
+    default: ${{ github.repository }}
+  fail-on:
+    description: "Fail the job on findings at or above this severity (critical, high, medium, low, info). Empty never fails."
+    default: high
+  history:
+    description: Also scan git history for secrets.
+    default: "false"
+  token:
+    description: Token with read access. Branch protection and secret scanning settings need admin.
+    default: ${{ github.token }}
+outputs:
+  report-dir:
+    description: Directory holding report.md, report.html, report.json and report.sarif.
+    value: ${{ steps.scan.outputs.report-dir }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+    - shell: bash
+      run: pip install --quiet "${{ github.action_path }}"
+    - id: scan
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        TARGET: ${{ inputs.target }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        HISTORY: ${{ inputs.history }}
+      run: |
+        args=(scan "$TARGET" -o ghcomply-report -f md,html,json,sarif)
+        [[ "$HISTORY" == "true" ]] && args+=(--history)
+        [[ -n "$FAIL_ON" ]] && args+=(--fail-on "$FAIL_ON")
+        set +e
+        ghcomply "${args[@]}"
+        code=$?
+        set -e
+        cat ghcomply-report/report.md >> "$GITHUB_STEP_SUMMARY"
+        echo "report-dir=ghcomply-report" >> "$GITHUB_OUTPUT"
+        exit $code

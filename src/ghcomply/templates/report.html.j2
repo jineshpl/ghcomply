@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compliance report: {{ report.target }}</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5b6573; --line: #e3e6ea;
+    --critical: #b42318; --high: #d9480f; --medium: #b7791f; --low: #2f6fb1; --info: #6b7280;
+    --pass: #1a7f4b; --fail: #b42318; --unknown: #6b7280;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { background: #0f172a; color: #fff; padding: 32px 40px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 650; }
+  header p { margin: 0; color: #cbd5e1; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 60px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: 22px 24px; margin-bottom: 22px; }
+  h2 { font-size: 18px; margin: 0 0 14px; }
+  .summary { display: grid; grid-template-columns: 220px 1fr; gap: 24px; align-items: center; }
+  .score { text-align: center; }
+  .score .num { font-size: 56px; font-weight: 700; line-height: 1; }
+  .score .lbl { color: var(--muted); font-size: 13px; }
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .tile .n { font-size: 26px; font-weight: 700; }
+  .tile .t { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .tile.critical .n { color: var(--critical); } .tile.high .n { color: var(--high); }
+  .tile.medium .n { color: var(--medium); } .tile.low .n { color: var(--low); }
+  .tile.info .n { color: var(--info); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
+          font-weight: 600; color: #fff; }
+  .pill.critical { background: var(--critical); } .pill.high { background: var(--high); }
+  .pill.medium { background: var(--medium); } .pill.low { background: var(--low); }
+  .pill.info { background: var(--info); }
+  .st { font-weight: 600; } .st.pass { color: var(--pass); } .st.fail { color: var(--fail); }
+  .st.unknown, .st.na { color: var(--unknown); }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+         background: #f1f3f5; padding: 1px 5px; border-radius: 4px; }
+  .muted { color: var(--muted); }
+  .bar { height: 8px; background: #eef0f3; border-radius: 4px; overflow: hidden; min-width: 80px; }
+  .bar span { display: block; height: 100%; background: var(--pass); }
+  .fix { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  footer { color: var(--muted); font-size: 13px; }
+  @media (max-width: 760px) { .summary { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Compliance readiness report</h1>
+  <p><code style="background:#1e293b;color:#e2e8f0">{{ report.target }}</code> ·
+     {{ report.repos|length }} repositor{{ 'y' if report.repos|length == 1 else 'ies' }} ·
+     generated {{ report.generated_at.strftime('%Y-%m-%d %H:%M') }} UTC · ghcomply {{ report.tool_version }}</p>
+</header>
+<main>
+  <section class="summary" id="summary">
+    <div class="score">
+      <div class="num">{{ report.score }}</div>
+      <div class="lbl">readiness score / 100</div>
+    </div>
+    <div class="tiles">
+      {% for sev, n in counts.items() %}
+      <div class="tile {{ sev }}"><div class="n">{{ n }}</div><div class="t">{{ sev }}</div></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="controls">
+    <h2>Control matrix (SOC 2 Trust Services Criteria)</h2>
+    <table>
+      <thead><tr><th>Status</th><th>Control</th><th>Criteria</th>
+        <th class="num">Pass</th><th class="num">Fail</th><th class="num">Unknown</th></tr></thead>
+      <tbody>
+      {% for row in matrix %}
+        <tr>
+          <td><span class="st {{ row.status|replace('/', '') }}">{{ row.status|upper }}</span></td>
+          <td><strong>{{ row.control.id }}</strong> {{ row.control.name }}
+            <div class="fix">{{ row.control.description }}</div></td>
+          <td>{{ row.control.criteria|join(', ') }}</td>
+          <td class="num">{{ row.passed }}</td><td class="num">{{ row.failed }}</td>
+          <td class="num">{{ row.unknown }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section id="repos">
+    <h2>Repositories</h2>
+    <table>
+      <thead><tr><th>Repository</th><th>Branch</th><th>Visibility</th><th>Score</th><th class="num">Findings</th></tr></thead>
+      <tbody>
+      {% for r in repos %}
+        <tr>
+          <td>{% if r.url %}<a href="{{ r.url }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td>
+          <td><code>{{ r.default_branch }}</code></td>
+          <td>{{ 'private' if r.private else 'public' }}{{ ' · archived' if r.archived }}</td>
+          <td><div class="bar" title="{{ r.score }}/100"><span style="width: {{ r.score }}%"></span></div>
+            <span class="muted">{{ r.score }}</span></td>
+          <td class="num">{{ r.findings|length }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section id="findings">
+    <h2>Findings</h2>
+    {% if not findings %}
+      <p>No findings. Every evaluated control passed.</p>
+    {% else %}
+    <table>
+      <thead><tr><th>Severity</th><th>Finding</th><th>Repository</th><th>Location</th></tr></thead>
+      <tbody>
+      {% for f in findings %}
+        <tr>
+          <td><span class="pill {{ f.severity.label }}">{{ f.severity.label }}</span></td>
+          <td><strong>{{ f.title }}</strong> <span class="muted">({{ f.control }})</span><br>{{ f.detail }}
+            {% if f.remediation %}<div class="fix">Fix: {{ f.remediation }}</div>{% endif %}</td>
+          <td>{{ f.repo }}</td>
+          <td>{% if f.path %}<code>{{ f.path }}{% if f.line %}:{{ f.line }}{% endif %}</code>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  <footer><strong>Methodology and limitations.</strong> {{ disclaimer }}
+    Detected secret values are redacted in this report.</footer>
+</main>
+</body>
+</html>
