@@ -61,7 +61,10 @@ def vulnerable_repo(tmp_path: Path) -> Path:
 def clean_repo(tmp_path: Path) -> Path:
     root = tmp_path / "tidy"
     (root / ".github" / "workflows").mkdir(parents=True)
-    (root / ".github" / "workflows" / "ci.yml").write_text("on: [pull_request]\n")
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "on: [pull_request]\npermissions: {contents: read}\n"
+        "jobs: {test: {runs-on: ubuntu-latest, steps: [{run: make test}]}}\n"
+    )
     (root / ".github" / "dependabot.yml").write_text("version: 2\n")
     (root / ".github" / "CODEOWNERS").write_text("* @someone\n")
     (root / "SECURITY.md").write_text("Email security@example.com\n")

@@ -53,6 +53,7 @@ def scan_repo(
         checks.check_secrets(result, source, ignore)
         checks.check_dependencies(result, source, registry, _http_post if opts.osv else None)
         checks.check_governance(result, source)
+        checks.check_workflows(result, source)
     except Exception as exc:
         log.warning("%s: file checks failed: %s", name, exc)
         ignore = []
@@ -99,6 +100,7 @@ def scan_path(path: str | Path, opts: Options) -> ScanReport:
     checks.check_secrets(result, source, ignore)
     checks.check_dependencies(result, source, _registry(opts), _http_post if opts.osv else None)
     checks.check_governance(result, source)
+    checks.check_workflows(result, source)
     if opts.history and (root / ".git").exists():
         checks.check_history(result, root, ignore)
     return ScanReport(

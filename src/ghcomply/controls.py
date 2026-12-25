@@ -52,6 +52,13 @@ CONTROLS: dict[str, Control] = {
             ("CC8.1", "CC7.1"),
         ),
         Control(
+            "CHG-04",
+            "CI workflows are hardened",
+            "GitHub Actions workflows keep untrusted input and code away from the repository's "
+            "token and secrets, limit that token, and pin third-party actions.",
+            ("CC6.8", "CC8.1"),
+        ),
+        Control(
             "VUL-01",
             "Dependencies are current",
             "Declared dependencies are no more than one major version behind the latest release.",

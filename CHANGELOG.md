@@ -4,6 +4,9 @@
 
 - Baselines: `--write-baseline` accepts today's findings and `--baseline` makes `--fail-on` look
   at new ones only. Also available as the `baseline` input of the GitHub Action.
+- New control CHG-04: GitHub Actions workflows are checked for script injection, privileged
+  checkout of pull request code, unset or `write-all` token permissions and unpinned third-party
+  actions. Repositories that passed every control before may not now. Adds PyYAML.
 - Fixed: with `--history`, two different secrets of the same type leaked in one file were
   reported as one.
 
