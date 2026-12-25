@@ -26,6 +26,7 @@ Each check maps to a control, and each control maps to the AICPA Trust Services 
 | **CHG-01** Branch protected | Default branch needs a PR and blocks force pushes (classic protection or rulesets) | CC8.1, CC6.1 |
 | **CHG-02** Peer review | At least one approving review is required | CC8.1 |
 | **CHG-03** Merge gates | A CI workflow exists and status checks are required | CC8.1, CC7.1 |
+| **CHG-04** Hardened workflows | No script injection or privileged checkout of pull request code, token permissions set, third-party actions pinned | CC6.8, CC8.1 |
 | **VUL-01** Current dependencies | Nothing is 2+ majors behind, no OSV advisories on pinned versions | CC7.1, CC9.2 |
 | **VUL-02** Automated updates | Dependabot or Renovate is configured | CC7.1, CC9.2 |
 | **GOV-01/02/03** Governance | `SECURITY.md`, `CODEOWNERS` and `LICENSE` exist | CC2.3, CC1.3 |
@@ -35,6 +36,20 @@ SendGrid, Twilio, Heroku, Cloudinary, JWTs, private keys and database URIs with
 embedded passwords. A generic rule catches `password = "..."` style assignments
 when the value has high Shannon entropy. Placeholders such as `changeme`,
 `${VAR}` and AWS's documented example key are ignored.
+
+**Workflows** in `.github/workflows` are read for the ways they are commonly attacked,
+following GitHub's [secure use guide](https://docs.github.com/en/actions/reference/security/secure-use):
+
+| Finding | Severity |
+|---|---|
+| Issue, comment, branch or commit text pasted into a `run:` or `github-script` step | High if outsiders can trigger it with the repository's token and secrets, else medium |
+| `pull_request_target` or `workflow_run` checking out pull request code | High |
+| `permissions: write-all` | Medium |
+| Third-party action on a branch / on a version tag instead of a commit SHA | Medium / low |
+| No `permissions:` set | Low |
+
+Actions published by GitHub or by the repository's own owner don't need a SHA. Composite actions
+(`action.yml`) and GitLab pipelines aren't read.
 
 **Dependencies** are read from `requirements*.txt`, `pyproject.toml` and
 `package.json`, compared against PyPI and npm, and checked against
@@ -140,6 +155,7 @@ cli.py ──► scanner.py ──► sources.py   GitHub tree/contents API, or 
                  │
                  ├──► checks.py ──► secrets.py   regex rules + entropy, redaction
                  │                 deps.py      manifest parsers, PyPI/npm/OSV
+                 │                 workflows.py GitHub Actions hardening rules
                  │                 github.py    REST client: pagination, rate limits, retries
                  ├──► baseline.py ──► labels findings new or known
                  └──► report.py ──► Markdown, HTML (Jinja2), JSON, SARIF
@@ -165,7 +181,7 @@ Design notes:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-pytest --cov          # 84 tests, ~90% branch coverage, no network needed
+pytest --cov          # 118 tests, ~90% branch coverage, no network needed
 ruff check . && ruff format --check . && mypy
 ```
 

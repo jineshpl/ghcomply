@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from .github import GitHub
 from .models import Finding, RepoResult, Severity, Status
 from .secrets import scan_text, should_skip
 from .sources import Source, git_history
+from .workflows import WorkflowError, check_workflow
 
 log = logging.getLogger(__name__)
 
@@ -213,6 +215,44 @@ def check_governance(result: RepoResult, source: Source) -> None:
                     "No GitHub Actions workflow runs tests or linters on changes.", result.name,
                     remediation="Add a workflow under .github/workflows that runs on pull_request.")
         )  # fmt: skip
+
+
+# -- workflows ---------------------------------------------------------------
+
+
+def check_workflows(result: RepoResult, source: Source) -> None:
+    owner = result.name.partition("/")[0] if "/" in result.name else ""
+    unread = []
+    paths = [
+        p for p in source.files() if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", p) is not None
+    ]
+    for path in paths:
+        text = source.read(path)
+        try:
+            problems = check_workflow(text or "", owner)
+        except WorkflowError as exc:
+            log.warning("%s: could not read %s: %s", result.name, path, exc)
+            unread.append(path)
+            continue
+        for p in problems:
+            result.add(
+                Finding(
+                    check=f"actions.{p.rule}",
+                    control="CHG-04",
+                    severity=p.severity,
+                    title=p.title,
+                    detail=p.detail,
+                    repo=result.name,
+                    path=path,
+                    line=p.line,
+                    remediation=p.fix,
+                    identity=(p.identity,) if p.identity else (),
+                )
+            )
+    if unread:
+        result.set_control("CHG-04", Status.UNKNOWN, f"could not read {', '.join(unread)}")
+    elif paths:
+        result.set_control("CHG-04", Status.PASS)
 
 
 # -- GitHub settings ---------------------------------------------------------
