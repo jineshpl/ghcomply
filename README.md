@@ -62,10 +62,33 @@ can ingest.
 | `-o DIR` | Output directory |
 | `--history` | Scan every commit on every branch for secrets (clones the repo) |
 | `--fail-on SEVERITY` | Exit 1 when a finding is at or above `critical`/`high`/`medium`/`low`/`info` |
+| `--write-baseline FILE` | Accept everything this scan finds and save it to `FILE` |
+| `--baseline FILE` | Compare with a saved baseline; `--fail-on` then looks at new findings only |
 | `--offline` | Skip PyPI, npm and OSV lookups |
 | `--include-forks`, `--include-archived` | Widen an org or user scan |
 | `--workers N` | Repositories scanned in parallel (default 4) |
 | `--api-url URL` | GitHub Enterprise Server API base |
+
+### Adopting it on a repo that already has findings
+
+Turning on `--fail-on` in an older repo fails every build until all of it is fixed.
+Save a baseline first and only new problems fail:
+
+```bash
+ghcomply scan my-org/api --write-baseline .ghcomply-baseline.json   # commit this file
+ghcomply scan my-org/api --baseline .ghcomply-baseline.json --fail-on high
+```
+
+- Known findings stay in every report and still count against the score. A baseline is a
+  to-do list, not a fix: a leaked credential in it still needs to be rotated.
+- A finding is new if it wasn't in the baseline or has become more severe since. For a
+  vulnerable dependency, a new advisory counts as new and fixing some of the old ones doesn't.
+- Replacing one leaked key with another in the same file counts as new. Secrets are matched by
+  a salted PBKDF2 hash. The value isn't stored, but a weak password could still be guessed from
+  its hash, so keep the file as private as the repository it describes.
+- Use the same command and options for both steps. A baseline written with `--offline` has no
+  dependency findings in it, and `scan` and `scan-path` baselines aren't interchangeable.
+- The summary says how many entries are no longer found. Write the baseline again to drop them.
 
 ### Docker
 
@@ -99,7 +122,9 @@ jobs:
           sarif_file: ${{ steps.scan.outputs.report-dir }}/report.sarif
 ```
 
-The Markdown report is also written to the job summary.
+The Markdown report is also written to the job summary. To fail only on new findings, check
+the repository out first (`actions/checkout`) and add `baseline: .ghcomply-baseline.json`.
+SARIF results carry `baselineState`.
 
 ### Suppressing false positives
 
@@ -116,6 +141,7 @@ cli.py ──► scanner.py ──► sources.py   GitHub tree/contents API, or 
                  ├──► checks.py ──► secrets.py   regex rules + entropy, redaction
                  │                 deps.py      manifest parsers, PyPI/npm/OSV
                  │                 github.py    REST client: pagination, rate limits, retries
+                 ├──► baseline.py ──► labels findings new or known
                  └──► report.py ──► Markdown, HTML (Jinja2), JSON, SARIF
 ```
 
@@ -139,7 +165,7 @@ Design notes:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-pytest --cov          # 66 tests, ~90% branch coverage, no network needed
+pytest --cov          # 84 tests, ~90% branch coverage, no network needed
 ruff check . && ruff format --check . && mypy
 ```
 

@@ -42,6 +42,8 @@
   .pill.info { background: var(--info); }
   .st { font-weight: 600; } .st.pass { color: var(--pass); } .st.fail { color: var(--fail); }
   .st.unknown, .st.na { color: var(--unknown); }
+  .pill.new { background: #0f172a; margin-top: 4px; }
+  tr.known td { opacity: .62; }
   code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
          background: #f1f3f5; padding: 1px 5px; border-radius: 4px; }
   .muted { color: var(--muted); }
@@ -71,6 +73,11 @@
       {% endfor %}
     </div>
   </section>
+
+  {% if baseline %}
+  <section id="baseline"><strong>Compared with the baseline:</strong> {{ baseline }}.
+    <span class="muted">Known findings still count in the score.</span></section>
+  {% endif %}
 
   <section id="controls">
     <h2>Control matrix (SOC 2 Trust Services Criteria)</h2>
@@ -120,8 +127,9 @@
       <thead><tr><th>Severity</th><th>Finding</th><th>Repository</th><th>Location</th></tr></thead>
       <tbody>
       {% for f in findings %}
-        <tr>
-          <td><span class="pill {{ f.severity.label }}">{{ f.severity.label }}</span></td>
+        <tr{% if f.baseline == 'known' %} class="known"{% endif %}>
+          <td><span class="pill {{ f.severity.label }}">{{ f.severity.label }}</span>
+            {% if f.baseline == 'new' %}<span class="pill new">new</span>{% endif %}</td>
           <td><strong>{{ f.title }}</strong> <span class="muted">({{ f.control }})</span><br>{{ f.detail }}
             {% if f.remediation %}<div class="fix">Fix: {{ f.remediation }}</div>{% endif %}</td>
           <td>{{ f.repo }}</td>

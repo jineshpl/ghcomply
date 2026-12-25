@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from importlib import resources
 from typing import Any
 
@@ -50,8 +50,20 @@ def control_matrix(report: ScanReport) -> list[ControlRow]:
     return rows
 
 
-def _sorted_findings(report: ScanReport) -> list[Any]:
-    return sorted(report.findings, key=lambda f: (-f.severity, f.repo, f.path or "", f.line or 0))
+def sorted_findings(report: ScanReport) -> list[Any]:
+    """Worst first. With a baseline, new findings come before known ones."""
+    return sorted(
+        report.findings,
+        key=lambda f: (f.baseline == "known", -f.severity, f.repo, f.path or "", f.line or 0),
+    )
+
+
+def baseline_text(report: ScanReport) -> str | None:
+    b = report.baseline
+    if b is None:
+        return None
+    text = f"{b.new} new, {b.known} known"
+    return f"{text}, {b.not_found} no longer found" if b.not_found else text
 
 
 # -- JSON --------------------------------------------------------------------
@@ -64,6 +76,7 @@ def to_json(report: ScanReport) -> str:
         "tool_version": report.tool_version,
         "score": report.score,
         "counts": report.counts(),
+        "baseline": asdict(report.baseline) if report.baseline else None,
         "controls": [
             {
                 "id": row.control.id,
@@ -106,6 +119,7 @@ def _md_escape(text: str) -> str:
 
 def to_markdown(report: ScanReport) -> str:
     counts = report.counts()
+    baseline = baseline_text(report)
     lines = [
         f"# Compliance readiness report: `{report.target}`",
         "",
@@ -122,6 +136,7 @@ def to_markdown(report: ScanReport) -> str:
         + " | ".join(str(counts[s]) for s in ("critical", "high", "medium", "low", "info"))
         + " |",
         "",
+        *([f"**Compared with the baseline:** {baseline}.", ""] if baseline else []),
         "## Control matrix",
         "",
         "| | Control | SOC 2 criteria | Pass | Fail | Unknown |",
@@ -138,7 +153,7 @@ def to_markdown(report: ScanReport) -> str:
         lines.append(f"| {r.name} | {r.score} | {worst} |")
 
     lines += ["", "## Findings", ""]
-    findings = _sorted_findings(report)
+    findings = sorted_findings(report)
     if not findings:
         lines.append("No findings.")
     else:
@@ -148,8 +163,9 @@ def to_markdown(report: ScanReport) -> str:
         ]
         for f in findings:
             loc = f"`{f.path}:{f.line}`" if f.line else (f"`{f.path}`" if f.path else "")
+            state = f" ({f.baseline})" if f.baseline else ""
             lines.append(
-                f"| {f.severity.label} | {f.repo} | {f.control} | "
+                f"| {f.severity.label}{state} | {f.repo} | {f.control} | "
                 f"**{_md_escape(f.title)}**. {_md_escape(f.detail)} | {loc} |"
             )
         lines += ["", "### Remediation", ""]
@@ -177,9 +193,10 @@ def to_html(report: ScanReport) -> str:
         report=report,
         counts=report.counts(),
         matrix=control_matrix(report),
-        findings=_sorted_findings(report),
+        findings=sorted_findings(report),
         repos=sorted(report.repos, key=lambda r: r.score),
         disclaimer=DISCLAIMER,
+        baseline=baseline_text(report),
     )
 
 
@@ -198,7 +215,7 @@ def to_sarif(report: ScanReport) -> str:
     """SARIF for GitHub code scanning. Findings without a file anchor at the repo root."""
     rules: dict[str, dict[str, Any]] = {}
     results = []
-    for f in _sorted_findings(report):
+    for f in sorted_findings(report):
         control = CONTROLS[f.control]
         rules.setdefault(
             f.check,
@@ -214,15 +231,16 @@ def to_sarif(report: ScanReport) -> str:
         location: dict[str, Any] = {"artifactLocation": {"uri": f.path or "README.md"}}
         if f.line:
             location["region"] = {"startLine": f.line}
-        results.append(
-            {
-                "ruleId": f.check,
-                "level": _SARIF_LEVEL[f.severity],
-                "message": {"text": f"{f.title}. {f.detail}"},
-                "locations": [{"physicalLocation": location}],
-                "properties": {"repository": f.repo, "control": f.control},
-            }
-        )
+        result: dict[str, Any] = {
+            "ruleId": f.check,
+            "level": _SARIF_LEVEL[f.severity],
+            "message": {"text": f"{f.title}. {f.detail}"},
+            "locations": [{"physicalLocation": location}],
+            "properties": {"repository": f.repo, "control": f.control},
+        }
+        if f.baseline:
+            result["baselineState"] = "new" if f.baseline == "new" else "unchanged"
+        results.append(result)
     sarif = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",

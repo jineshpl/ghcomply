@@ -49,9 +49,14 @@ class Finding:
     path: str | None = None
     line: int | None = None
     remediation: str = ""
+    baseline: str | None = None  # "new" or "known" once compared with a baseline
+    # What makes this problem the same one in the next scan, e.g. advisory ids or a hash of
+    # the secret. Only used to match baselines; never printed or written to a report.
+    identity: tuple[str, ...] = field(default=(), repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        del data["identity"]
         data["severity"] = self.severity.label
         return data
 
@@ -102,12 +107,22 @@ class RepoResult:
         return round(100 * passed / len(evaluated))
 
 
+@dataclass(frozen=True)
+class BaselineSummary:
+    new: int
+    known: int
+    not_found: int  # accepted earlier, looked for in this scan, and no longer there
+
+
 @dataclass
 class ScanReport:
     target: str
     repos: list[RepoResult]
     generated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     tool_version: str = ""
+    local: bool = False  # a directory on disk rather than a GitHub repository
+    history: bool = False  # git history was scanned for secrets too
+    baseline: BaselineSummary | None = None
 
     @property
     def findings(self) -> list[Finding]:
@@ -125,5 +140,6 @@ class ScanReport:
             return 0
         return round(sum(r.score for r in self.repos) / len(self.repos))
 
-    def worst(self) -> Severity | None:
-        return max((f.severity for f in self.findings), default=None)
+    def gating(self) -> Severity | None:
+        """The worst finding that ``--fail-on`` looks at: all of them, or the new ones only."""
+        return max((f.severity for f in self.findings if f.baseline != "known"), default=None)
