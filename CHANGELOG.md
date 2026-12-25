@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Baselines: `--write-baseline` accepts today's findings and `--baseline` makes `--fail-on` look
+  at new ones only. Also available as the `baseline` input of the GitHub Action.
+- Fixed: with `--history`, two different secrets of the same type leaked in one file were
+  reported as one.
+
 ## 0.1.0 (2026-12-20)
 
 - Secret detection: 16 provider rules plus entropy-checked generic assignments, with redaction.

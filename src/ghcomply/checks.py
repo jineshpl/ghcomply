@@ -50,22 +50,28 @@ def check_secrets(result: RepoResult, source: Source, ignore: Iterable[str] = ()
                     line=m.line,
                     remediation="Revoke and rotate the credential first, then remove it and "
                     "load it from a secret manager or environment variable.",
+                    identity=(m.digest,),
                 )
             )
     result.set_control("SEC-01", Status.PASS)
 
 
+def _history_key(check: str, path: str | None, digest: str) -> tuple[str, str | None, str]:
+    # History is read one added line at a time, so a private key is only its header there
+    # and can't be told apart from another one in the same file.
+    return (check, path, "" if check == "secrets.private-key" else digest)
+
+
 def check_history(result: RepoResult, repo_dir: str | Path, ignore: Iterable[str] = ()) -> None:
     """Report secrets that were ever added in git history (deduplicated)."""
     ignore = list(ignore)
-    seen: set[tuple[str, str, str]] = set()
-    head = {(f.check, f.path, f.detail) for f in result.findings}
+    seen = {_history_key(f.check, f.path, d) for f in result.findings for d in f.identity}
     for sha, path, line in git_history(repo_dir):
         if should_skip(path, ignore):
             continue
         for m in scan_text(path, line):
-            key = (f"secrets.{m.rule.id}", path, f"Found {m.redacted}")
-            if key in seen or key in head:
+            key = _history_key(f"secrets.{m.rule.id}", path, m.digest)
+            if key in seen:
                 continue
             seen.add(key)
             result.add(
@@ -79,6 +85,7 @@ def check_history(result: RepoResult, repo_dir: str | Path, ignore: Iterable[str
                     path=path,
                     remediation="Deleting the file does not remove it from history. Rotate the "
                     "credential, then purge it with git filter-repo and force-push.",
+                    identity=(m.digest,),
                 )
             )
     result.set_control("SEC-01", Status.PASS)
@@ -118,6 +125,7 @@ def check_dependencies(
                     repo=result.name,
                     path=dep.manifest,
                     remediation=f"Upgrade {dep.name} to {st.latest} and run the test suite.",
+                    identity=(dep.name,),
                 )
             )
         result.set_control("VUL-01", Status.PASS)
@@ -141,6 +149,7 @@ def check_dependencies(
                     repo=result.name,
                     path=v.dep.manifest,
                     remediation="Upgrade to a release that fixes the listed advisories.",
+                    identity=tuple(f"{v.dep.name} {i}" for i in v.ids),
                 )
             )
 
@@ -316,5 +325,6 @@ def check_secret_scanning(result: RepoResult, repo: dict[str, Any]) -> None:
         Finding("github.secret-scanning", "SEC-02", Severity.MEDIUM,
                 f"{' and '.join(missing).capitalize()} disabled",
                 "New leaks will not be blocked or alerted on.", result.name,
-                remediation="Settings > Code security: enable secret scanning and push protection.")
+                remediation="Settings > Code security: enable secret scanning and push protection.",
+                identity=tuple(missing))
     )  # fmt: skip

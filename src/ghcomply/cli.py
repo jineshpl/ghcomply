@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
+from . import baseline as baselines
 from .controls import CONTROLS
 from .github import API, GitHub, GitHubError
 from .models import ScanReport, Severity
-from .report import WRITERS, control_matrix
+from .report import WRITERS, baseline_text, control_matrix, sorted_findings
 from .scanner import Options, scan_github, scan_path
 
 EXIT_OK, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
@@ -81,6 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
             metavar="SEVERITY",
             help="exit 1 if any finding is at or above this severity",
         )
+        sp.add_argument(
+            "--baseline",
+            type=Path,
+            metavar="FILE",
+            help="compare with a saved baseline; --fail-on then looks at new findings only",
+        )
+        sp.add_argument(
+            "--write-baseline",
+            type=Path,
+            metavar="FILE",
+            help="accept everything this scan finds, save it to FILE and exit 0",
+        )
         sp.add_argument("-q", "--quiet", action="store_true", help="no terminal summary")
 
     s = sub.add_parser("scan", help="scan a GitHub user, organization, or owner/repo")
@@ -118,17 +131,22 @@ def print_summary(report: ScanReport, written: list[Path], out: TextIO) -> None:
         crit = c("dim", ", ".join(row.control.criteria))
         print(f"  {status} {row.control.id}  {row.control.name:<32} {crit}", file=out)
     print(c("dim", "─" * 64), file=out)
-    findings = sorted(report.findings, key=lambda f: -f.severity)
+    findings = sorted_findings(report)
     for f in findings[:15]:
         loc = f"{f.path}:{f.line}" if f.line else (f.path or "")
         tag = c(f.severity.label, f"[{f.severity.label}]".ljust(10))
-        print(f"  {tag} {f.repo}  {f.title}  {c('dim', loc)}", file=out)
+        state = (
+            c("bold" if f.baseline == "new" else "dim", f"{f.baseline:<6}") if f.baseline else ""
+        )
+        print(f"  {tag} {state}{f.repo}  {f.title}  {c('dim', loc)}", file=out)
         print(f"             {c('dim', f.detail)}", file=out)
     if len(findings) > 15:
         print(c("dim", f"  ... and {len(findings) - 15} more in the report"), file=out)
     counts = "  ".join(c(k, f"{k} {v}") for k, v in report.counts().items() if v)
     print(f"\n  Readiness score {c('bold', str(report.score))}/100   {counts or 'no findings'}",
           file=out)  # fmt: skip
+    if baseline := baseline_text(report):
+        print(f"  Compared with the baseline: {baseline}", file=out)
     for path in written:
         print(c("dim", f"  wrote {path}"), file=out)
     print(file=out)
@@ -162,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
         token=token,
     )
     try:
+        # Read it before the scan, so a missing file fails right away.
+        baseline = baselines.load(args.baseline) if args.baseline else None
         if args.command == "scan":
             opts.include_forks, opts.include_archived = args.include_forks, args.include_archived
             opts.workers = args.workers
@@ -173,14 +193,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ghcomply: {args.path} is not a directory", file=sys.stderr)
                 return EXIT_ERROR
             report = scan_path(args.path, opts)
-    except GitHubError as exc:
+    except (GitHubError, baselines.BaselineError) as exc:
         print(f"ghcomply: {exc}", file=sys.stderr)
         return EXIT_ERROR
 
+    if baseline is not None:
+        baselines.compare(report, baseline)
     written = write_reports(report, args.format, args.output)
+    if args.write_baseline:
+        baselines.save(baselines.build(report), args.write_baseline, __version__)
+        written.append(args.write_baseline)
     if not args.quiet:
         print_summary(report, written, sys.stdout)
-    worst = report.worst()
+    if args.write_baseline:
+        return EXIT_OK
+    worst = report.gating()
     if args.fail_on is not None and worst is not None and worst >= args.fail_on:
         return EXIT_FINDINGS
     return EXIT_OK

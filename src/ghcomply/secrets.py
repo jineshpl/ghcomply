@@ -7,10 +7,11 @@ shared without spreading the leak further.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import math
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .models import Severity
 
@@ -106,6 +107,7 @@ class SecretMatch:
     path: str
     line: int
     redacted: str
+    digest: str = field(default="", repr=False)  # tells two secrets apart; keep it in memory
 
 
 def shannon_entropy(value: str) -> float:
@@ -141,9 +143,14 @@ def should_skip(path: str, extra_globs: Iterable[str] = ()) -> bool:
     return False
 
 
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.strip().encode()).hexdigest()
+
+
 def scan_text(path: str, text: str) -> Iterator[SecretMatch]:
     """Yield every secret in ``text``. ``path`` is only used for labelling."""
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for lineno, line in enumerate(lines, start=1):
         if IGNORE_MARKER in line or len(line) > 4000:
             continue
         hit_spans: list[tuple[int, int]] = []
@@ -155,7 +162,10 @@ def scan_text(path: str, text: str) -> Iterator[SecretMatch]:
                 if rule.group and PLACEHOLDER.match(value):
                     continue
                 hit_spans.append(m.span())
-                yield SecretMatch(rule, path, lineno, redact(value))
+                # Every private key starts with the same header, so include the lines after it.
+                body = [line[m.start() :], *lines[lineno : lineno + 3]]
+                digest = _digest(value if rule.group else "\n".join(body))
+                yield SecretMatch(rule, path, lineno, redact(value), digest)
         for m in GENERIC_ASSIGNMENT.finditer(line):
             if any(s <= m.start("value") < e for s, e in hit_spans):
                 continue  # already reported by a specific rule
@@ -164,4 +174,4 @@ def scan_text(path: str, text: str) -> Iterator[SecretMatch]:
                 continue
             if value.startswith(("process.env", "os.environ", "env(", "$")):
                 continue
-            yield SecretMatch(GENERIC_RULE, path, lineno, redact(value))
+            yield SecretMatch(GENERIC_RULE, path, lineno, redact(value), _digest(value))

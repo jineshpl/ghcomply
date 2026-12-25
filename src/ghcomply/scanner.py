@@ -88,7 +88,7 @@ def scan_github(
 
     with ThreadPoolExecutor(max_workers=max(1, opts.workers)) as pool:
         results = list(pool.map(run, repos))
-    return ScanReport(target=target, repos=results, tool_version=__version__)
+    return ScanReport(target=target, repos=results, tool_version=__version__, history=opts.history)
 
 
 def scan_path(path: str | Path, opts: Options) -> ScanReport:
@@ -101,7 +101,9 @@ def scan_path(path: str | Path, opts: Options) -> ScanReport:
     checks.check_governance(result, source)
     if opts.history and (root / ".git").exists():
         checks.check_history(result, root, ignore)
-    return ScanReport(target=str(path), repos=[result], tool_version=__version__)
+    return ScanReport(
+        target=str(path), repos=[result], tool_version=__version__, local=True, history=opts.history
+    )
 
 
 def _local_branch(root: Path) -> str:
